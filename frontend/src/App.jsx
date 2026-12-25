@@ -51,17 +51,32 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    const isOverlayRoute = route.path === '/overlay';
+    if (isOverlayRoute) {
+      document.documentElement.classList.add('overlay-mode');
+      document.body.classList.add('overlay-mode');
+    } else {
+      document.documentElement.classList.remove('overlay-mode');
+      document.body.classList.remove('overlay-mode');
+    }
+  }, [route.path]);
+
+  useEffect(() => {
     let mounted = true;
-    Promise.all([loadPets(), loadSettings(), listDisplays(), getPythonStatus()]).then(
-      ([initialPets, initialSettings, initialDisplays, pyInfo]) => {
-        if (!mounted) return;
-        setPets(initialPets);
-        setSettings(initialSettings);
-        setDisplays(initialDisplays);
-        setPythonStatus(pyInfo);
-        setLoaded(true);
-      }
-    );
+    const isOverlayRoute = parseHashRoute().path === '/overlay';
+
+    const init = isOverlayRoute
+      ? Promise.all([loadPets(), loadSettings()]).then(([p, s]) => [p, s, [], null])
+      : Promise.all([loadPets(), loadSettings(), listDisplays(), getPythonStatus()]);
+
+    init.then(([initialPets, initialSettings, initialDisplays, pyInfo]) => {
+      if (!mounted) return;
+      setPets(initialPets);
+      setSettings(initialSettings);
+      setDisplays(initialDisplays);
+      setPythonStatus(pyInfo);
+      setLoaded(true);
+    });
 
     const unsubPets = subscribePets((next) => setPets(next));
     const unsubSettings = subscribeSettings((next) => setSettings(next));

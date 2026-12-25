@@ -219,12 +219,14 @@ function createPetOverlayWindow() {
   }
 
   const area = getTargetDisplayBounds(settings.displayId);
+  console.log('[CatCompanion] Creating overlay window at workArea:', JSON.stringify(area));
   petWindow = new BrowserWindow({
     x: area.x,
     y: area.y,
     width: area.width,
     height: area.height,
     transparent: true,
+    backgroundColor: '#00000000',
     frame: false,
     resizable: false,
     movable: false,
@@ -232,7 +234,6 @@ function createPetOverlayWindow() {
     maximizable: false,
     skipTaskbar: true,
     hasShadow: false,
-    focusable: false,
     alwaysOnTop: Boolean(settings.alwaysOnTop),
     show: false,
     webPreferences: {
@@ -244,13 +245,33 @@ function createPetOverlayWindow() {
     },
   });
 
+  // Explicitly re-apply bounds after construction for Windows DPI accuracy
+  petWindow.setBounds({ x: area.x, y: area.y, width: area.width, height: area.height });
   petWindow.setAlwaysOnTop(Boolean(settings.alwaysOnTop), 'screen-saver');
+  petWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   petWindow.setIgnoreMouseEvents(true, { forward: true });
 
-  petWindow.once('ready-to-show', () => {
+  const showOverlay = (reason) => {
+    if (!petWindow || petWindow.isDestroyed()) return;
     if (getSettings().petsVisible) {
+      petWindow.setBounds(getTargetDisplayBounds(getSettings().displayId));
+      petWindow.setAlwaysOnTop(Boolean(getSettings().alwaysOnTop), 'screen-saver');
       petWindow.showInactive();
+      petWindow.moveTop();
+      console.log(`[CatCompanion] Overlay shown (${reason}) bounds=`, JSON.stringify(petWindow.getBounds()));
     }
+  };
+
+  petWindow.once('ready-to-show', () => showOverlay('ready-to-show'));
+  petWindow.webContents.on('did-finish-load', () => {
+    console.log('[CatCompanion] Overlay did-finish-load:', petWindow.webContents.getURL());
+    setTimeout(() => showOverlay('did-finish-load'), 150);
+  });
+  petWindow.webContents.on('did-fail-load', (_e, code, desc, url) => {
+    console.error('[CatCompanion] Overlay failed to load:', code, desc, url);
+  });
+  petWindow.webContents.on('console-message', (_e, level, message) => {
+    if (level >= 2) console.error('[Overlay Console]', message);
   });
 
   petWindow.on('closed', () => {

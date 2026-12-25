@@ -4,8 +4,10 @@ import { hideOverlay, openStudio, updatePet } from '../utils/storageClient.js';
 
 export default function PetOverlayPage({ pets, settings }) {
   useEffect(() => {
+    document.documentElement.classList.add('overlay-mode');
     document.body.classList.add('overlay-mode');
     return () => {
+      document.documentElement.classList.remove('overlay-mode');
       document.body.classList.remove('overlay-mode');
     };
   }, []);
