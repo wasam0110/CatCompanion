@@ -1,0 +1,13 @@
+{
+  "name": "cat-companion",
+  "version": "1.0.0",
+  "description": "CatCompanion – Transform photos of your real cats into animated Windows desktop companions.",
+  "private": true,
+  "scripts": {
+    "dev:frontend": "npm --prefix frontend run dev",
+    "build:frontend": "npm --prefix frontend run build",
+    "start": "npm --prefix desktop start",
+    "dev": "npm --prefix desktop run dev",
+    "build:win": "npm --prefix frontend run build && npm --prefix desktop run dist"
+  }
+}

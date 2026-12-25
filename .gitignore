@@ -1,0 +1,25 @@
+# Dependencies
+node_modules/
+frontend/node_modules/
+desktop/node_modules/
+
+# Build outputs
+frontend/dist/
+dist-electron/
+
+# Python cache
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Runtime generated pet folders (keep .gitkeep)
+pets/*
+!pets/.gitkeep
+
+# OS / IDE files
+.DS_Store
+Thumbs.db
+*.log
+.env
+.env.local

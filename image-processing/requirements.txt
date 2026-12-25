@@ -1,0 +1,5 @@
+Pillow>=10.0.0
+# Optional local AI background removal (works offline after first model download)
+# Uncomment or install manually for neural background removal:
+# rembg>=2.0.50
+# onnxruntime>=1.16.0

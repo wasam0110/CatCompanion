@@ -1,0 +1,13 @@
+{
+  "petSize": 112,
+  "animationSpeed": 1.0,
+  "walkingFrequency": 0.55,
+  "sleepingFrequency": 0.35,
+  "soundEnabled": true,
+  "alwaysOnTop": true,
+  "startWithWindows": false,
+  "petsVisible": true,
+  "displayId": "primary",
+  "interactionRadius": 130,
+  "showNameTags": false
+}
