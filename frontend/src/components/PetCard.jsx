@@ -43,9 +43,15 @@ export default function PetCard({ pet, onToggle, onEdit, onDelete, animationSpee
         </div>
 
         <div className="pet-meta">
-          <span>{pet.isStarter ? 'Starter companion' : 'Custom photo'}</span>
+          <span>{pet.isStarter ? 'Starter companion' : pet.angleCount >= 2 ? `${pet.angleCount} angles` : 'Custom photo'}</span>
           <span>•</span>
-          <span>{pet.mode === 'full' ? 'Full cutout' : 'Animated body'}</span>
+          <span>{pet.mode === 'full' ? 'Real cutout' : 'Animated body'}</span>
+          {pet.frameSize >= 256 && (
+            <>
+              <span>•</span>
+              <span style={{ color: 'var(--accent)', fontWeight: 700 }}>HD</span>
+            </>
+          )}
         </div>
 
         <div className="pet-card-actions">

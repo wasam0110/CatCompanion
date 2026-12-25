@@ -463,6 +463,13 @@ function registerIpcHandlers() {
     if (pet.cutoutDataUrl) {
       saveDataUrlToFile(pet.cutoutDataUrl, path.join(petDir, 'cutout.png'));
     }
+    if (pet.angleCutouts && typeof pet.angleCutouts === 'object') {
+      for (const [angleId, dataUrl] of Object.entries(pet.angleCutouts)) {
+        if (dataUrl) {
+          saveDataUrlToFile(dataUrl, path.join(petDir, `angle_${angleId}.png`));
+        }
+      }
+    }
     if (pet.spriteSheetDataUrl) {
       saveDataUrlToFile(pet.spriteSheetDataUrl, path.join(petDir, 'sprite_sheet.png'));
     }

@@ -1,13 +1,24 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Upload, Sparkles, Save, ArrowLeft, RefreshCw, Image as ImageIcon } from 'lucide-react';
-import PetSprite from '../components/PetSprite.jsx';
 import {
+  Upload,
+  Sparkles,
+  Save,
+  ArrowLeft,
+  FlipHorizontal2,
+  SlidersHorizontal,
+  Trash2,
+  Check,
+} from 'lucide-react';
+import PetSprite from '../components/PetSprite.jsx';
+import CutoutRefineModal from '../components/CutoutRefineModal.jsx';
+import {
+  ANGLE_SLOTS,
   ANIMATION_STATES,
-  buildPetAssetsFromPhoto,
+  FRAME_SIZE,
+  buildMultiAngleSpriteSheet,
   generateSpriteSheetDataUrl,
-  rebuildSpriteSheetFromCutout,
+  processSingleAnglePhoto,
 } from '../utils/imageProcessor.js';
-import { tryPythonProcessPet } from '../utils/storageClient.js';
 
 const DEFAULT_PALETTE = {
   primary: '#df9157',
@@ -17,116 +28,172 @@ const DEFAULT_PALETTE = {
   outline: '#3e291d',
 };
 
-export default function CreatePetPage({ editingPet, onSave, onCancel, pythonStatus }) {
-  const fileInputRef = useRef(null);
+function initAnglesFromEditing(editingPet) {
+  const initial = {};
+  if (editingPet?.angleCutouts && typeof editingPet.angleCutouts === 'object') {
+    for (const slot of ANGLE_SLOTS) {
+      const cut = editingPet.angleCutouts[slot.id];
+      if (cut) {
+        initial[slot.id] = {
+          sourceDataUrl: cut,
+          cutoutDataUrl: cut,
+          tolerance: editingPet.angleMeta?.[slot.id]?.tolerance ?? 42,
+          flipX: Boolean(editingPet.angleMeta?.[slot.id]?.flipX),
+          touchedUp: false,
+        };
+      }
+    }
+  } else if (editingPet?.cutoutDataUrl) {
+    initial.front = {
+      sourceDataUrl: editingPet.cutoutDataUrl,
+      cutoutDataUrl: editingPet.cutoutDataUrl,
+      tolerance: 0,
+      flipX: false,
+      touchedUp: false,
+    };
+  }
+  return initial;
+}
+
+export default function CreatePetPage({ editingPet, onSave, onCancel }) {
+  const fileRefs = useRef({});
   const [name, setName] = useState(editingPet?.name || '');
-  const [style, setStyle] = useState(editingPet?.style || 'cartoon');
-  const [mode, setMode] = useState(editingPet?.mode || 'hybrid');
-  const [tolerance, setTolerance] = useState(44);
+  const [style, setStyle] = useState(editingPet?.style || (editingPet ? 'cartoon' : 'natural'));
+  const [mode, setMode] = useState(editingPet?.mode || (editingPet ? 'hybrid' : 'full'));
   const [palette, setPalette] = useState(editingPet?.palette || DEFAULT_PALETTE);
-  const [sourceDataUrl, setSourceDataUrl] = useState(null);
-  const [cutoutDataUrl, setCutoutDataUrl] = useState(editingPet?.cutoutDataUrl || null);
+  const [paletteLocked, setPaletteLocked] = useState(Boolean(editingPet?.palette));
+  const [angles, setAngles] = useState(() => initAnglesFromEditing(editingPet));
+  const [dragOverSlot, setDragOverSlot] = useState(null);
+  const [busySlot, setBusySlot] = useState(null);
+  const [refiningSlot, setRefiningSlot] = useState(null);
+  const [previewState, setPreviewState] = useState('walking');
   const [spriteSheetDataUrl, setSpriteSheetDataUrl] = useState(
     editingPet?.spriteSheetDataUrl ||
       generateSpriteSheetDataUrl({
         headCanvas: null,
         palette: editingPet?.palette || DEFAULT_PALETTE,
         style: editingPet?.style || 'cartoon',
-        mode: editingPet?.mode || 'hybrid',
+        mode: 'hybrid',
       })
   );
-  const [processingMethod, setProcessingMethod] = useState(
-    editingPet?.processingMethod || 'procedural-preview'
-  );
-  const [previewState, setPreviewState] = useState('walking');
-  const [isProcessing, setIsProcessing] = useState(false);
-  const [isDragOver, setIsDragOver] = useState(false);
+  const [isBuildingSheet, setIsBuildingSheet] = useState(false);
   const [error, setError] = useState('');
 
-  // Rebuild sprite sheet live when user adjusts style/mode/palette without a new upload
+  const filledCount = ANGLE_SLOTS.filter((s) => angles[s.id]?.cutoutDataUrl).length;
+
+  // Rebuild HD 256x256 multi-angle sprite sheet whenever angles, style, mode, or palette change
   useEffect(() => {
-    if (sourceDataUrl) return;
     let cancelled = false;
+    const angleCutouts = {};
+    for (const slot of ANGLE_SLOTS) {
+      if (angles[slot.id]?.cutoutDataUrl) {
+        angleCutouts[slot.id] = angles[slot.id].cutoutDataUrl;
+      }
+    }
 
     const rebuild = async () => {
-      if (cutoutDataUrl) {
-        const sheet = await rebuildSpriteSheetFromCutout({ cutoutDataUrl, palette, style, mode });
-        if (!cancelled) setSpriteSheetDataUrl(sheet);
-      } else {
-        const sheet = generateSpriteSheetDataUrl({ headCanvas: null, palette, style, mode });
-        if (!cancelled) setSpriteSheetDataUrl(sheet);
+      setIsBuildingSheet(true);
+      try {
+        if (Object.keys(angleCutouts).length === 0) {
+          const sheet = generateSpriteSheetDataUrl({
+            headCanvas: null,
+            palette,
+            style: style === 'natural' ? 'cartoon' : style,
+            mode: 'hybrid',
+          });
+          if (!cancelled) setSpriteSheetDataUrl(sheet);
+        } else {
+          const built = await buildMultiAngleSpriteSheet({
+            angleCutouts,
+            palette: paletteLocked ? palette : null,
+            style,
+            mode,
+          });
+          if (!cancelled) {
+            setSpriteSheetDataUrl(built.spriteSheetDataUrl);
+            if (!paletteLocked && built.palette) {
+              setPalette(built.palette);
+            }
+          }
+        }
+      } finally {
+        if (!cancelled) setIsBuildingSheet(false);
       }
     };
-    rebuild();
+    const timer = window.setTimeout(rebuild, 80);
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
     };
-  }, [style, mode, palette, cutoutDataUrl, sourceDataUrl]);
+  }, [angles, style, mode, paletteLocked, palette.primary, palette.secondary, palette.belly]);
 
-  const processPhoto = async (photoUrl, opts = {}) => {
-    const nextStyle = opts.style ?? style;
-    const nextMode = opts.mode ?? mode;
-    const nextTolerance = opts.tolerance ?? tolerance;
-    const nextPaletteOverride = opts.paletteOverride ?? null;
-
-    setIsProcessing(true);
+  const processSlot = async (slotId, sourceDataUrl, tolerance, flipX, styleOverride = style) => {
+    setBusySlot(slotId);
     setError('');
     try {
-      // Prefer Python + Pillow (+ optional rembg) inside Electron when installed and no manual color override
-      if (pythonStatus?.available && pythonStatus?.pillow && !nextPaletteOverride) {
-        const pyRes = await tryPythonProcessPet({
-          imageDataUrl: photoUrl,
-          style: nextStyle,
-          mode: nextMode,
-          tolerance: nextTolerance,
-        });
-        if (pyRes?.ok) {
-          setCutoutDataUrl(pyRes.cutoutDataUrl);
-          setSpriteSheetDataUrl(pyRes.spriteSheetDataUrl);
-          setPalette(pyRes.palette);
-          setProcessingMethod(`python-${pyRes.method}`);
-          return;
-        }
-      }
-
-      // 100% local zero-API Canvas fallback
-      const built = await buildPetAssetsFromPhoto({
-        sourceDataUrl: photoUrl,
-        style: nextStyle,
-        mode: nextMode,
-        tolerance: nextTolerance,
-        paletteOverride: nextPaletteOverride,
+      const processed = await processSingleAnglePhoto({
+        sourceDataUrl,
+        style: styleOverride,
+        tolerance,
+        flipX,
       });
-      setCutoutDataUrl(built.cutoutDataUrl);
-      setSpriteSheetDataUrl(built.spriteSheetDataUrl);
-      if (!nextPaletteOverride) {
-        setPalette(built.palette);
-      }
-      setProcessingMethod(built.method);
+      setAngles((prev) => ({
+        ...prev,
+        [slotId]: {
+          sourceDataUrl,
+          cutoutDataUrl: processed.cutoutDataUrl,
+          tolerance,
+          flipX,
+          touchedUp: false,
+        },
+      }));
     } catch (err) {
-      setError(`Could not process image: ${err.message}`);
+      setError(`Could not process ${slotId} photo: ${err.message}`);
     } finally {
-      setIsProcessing(false);
+      setBusySlot(null);
     }
   };
 
-  const handleFile = (file) => {
+  const reprocessAllAngles = async (nextStyle) => {
+    const filled = ANGLE_SLOTS.filter((s) => angles[s.id]?.sourceDataUrl && !angles[s.id]?.touchedUp);
+    for (const slot of filled) {
+      const cur = angles[slot.id];
+      await processSlot(slot.id, cur.sourceDataUrl, cur.tolerance, cur.flipX, nextStyle);
+    }
+  };
+
+  const handleFile = (slotId, file) => {
     if (!file) return;
     if (!file.type.startsWith('image/')) {
-      setError('Please upload a PNG, JPG, or WebP photograph of your cat.');
+      setError('Please upload a PNG, JPG, or WebP photograph.');
       return;
     }
     const reader = new FileReader();
     reader.onload = () => {
       const dataUrl = String(reader.result);
-      setSourceDataUrl(dataUrl);
       if (!name.trim()) {
         const guess = file.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ');
-        if (guess.length <= 24) setName(guess);
+        if (guess.length <= 22) setName(guess);
       }
-      processPhoto(dataUrl);
+      // First real photo defaults to crisp natural multi-angle full cutout mode
+      if (filledCount === 0 && !editingPet) {
+        setStyle('natural');
+        setMode('full');
+        setPaletteLocked(false);
+        processSlot(slotId, dataUrl, 40, false, 'natural');
+      } else {
+        processSlot(slotId, dataUrl, angles[slotId]?.tolerance ?? 40, angles[slotId]?.flipX ?? false);
+      }
     };
     reader.readAsDataURL(file);
+  };
+
+  const handleRemoveSlot = (slotId) => {
+    setAngles((prev) => {
+      const next = { ...prev };
+      delete next[slotId];
+      return next;
+    });
   };
 
   const handleSave = async (e) => {
@@ -136,28 +203,55 @@ export default function CreatePetPage({ editingPet, onSave, onCancel, pythonStat
       setError('Please give your cat a name before saving.');
       return;
     }
+
+    const angleCutouts = {};
+    const angleMeta = {};
+    for (const slot of ANGLE_SLOTS) {
+      const item = angles[slot.id];
+      if (item?.cutoutDataUrl) {
+        angleCutouts[slot.id] = item.cutoutDataUrl;
+        angleMeta[slot.id] = {
+          tolerance: item.tolerance,
+          flipX: item.flipX,
+        };
+      }
+    }
+
+    const primaryCutout =
+      angleCutouts.front || angleCutouts.playful || angleCutouts.side || angleCutouts.sleeping || null;
+
     await onSave({
       id: editingPet?.id,
       name: trimmed,
       style,
-      mode,
+      mode: filledCount > 0 ? mode : 'hybrid',
       palette,
-      cutoutDataUrl,
+      frameSize: FRAME_SIZE,
+      cutoutDataUrl: primaryCutout,
+      angleCutouts,
+      angleMeta,
+      angleCount: filledCount,
       spriteSheetDataUrl,
-      processingMethod,
-      isStarter: sourceDataUrl ? false : Boolean(editingPet?.isStarter && !cutoutDataUrl),
+      processingMethod: filledCount >= 2 ? `multi-angle-hd (${filledCount} angles)` : filledCount === 1 ? 'canvas-local-hd' : 'procedural-starter',
+      isStarter: filledCount === 0 && Boolean(editingPet?.isStarter),
       enabled: editingPet ? editingPet.enabled !== false : true,
       createdAt: editingPet?.createdAt,
     });
   };
 
+  const activeRefining = refiningSlot ? angles[refiningSlot] : null;
+  const activeRefiningMeta = refiningSlot ? ANGLE_SLOTS.find((s) => s.id === refiningSlot) : null;
+
   return (
     <form onSubmit={handleSave}>
       <header className="page-header">
         <div>
-          <h1 className="page-title">{editingPet ? `Edit ${editingPet.name}` : 'Create a New Pet'}</h1>
+          <h1 className="page-title" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <span>{editingPet ? `Edit ${editingPet.name}` : 'Multi-Angle Cat Studio'}</span>
+            <span className="hd-badge">HD 256×256</span>
+          </h1>
           <p className="page-subtitle">
-            Upload a photo of your real cat — everything is processed locally on your computer.
+            Upload 1 to 4 photos of your cat from different angles — each pose powers its matching animation locally.
           </p>
         </div>
         <div className="header-actions">
@@ -165,9 +259,9 @@ export default function CreatePetPage({ editingPet, onSave, onCancel, pythonStat
             <ArrowLeft size={16} />
             <span>Back</span>
           </button>
-          <button type="submit" className="btn btn-primary" disabled={isProcessing}>
+          <button type="submit" className="btn btn-primary" disabled={isBuildingSheet || Boolean(busySlot)}>
             <Save size={16} />
-            <span>{editingPet ? 'Save Changes' : 'Save Pet'}</span>
+            <span>{editingPet ? 'Save Changes' : 'Save HD Pet'}</span>
           </button>
         </div>
       </header>
@@ -181,86 +275,173 @@ export default function CreatePetPage({ editingPet, onSave, onCancel, pythonStat
             <input
               id="pet-name"
               className="input"
-              placeholder="e.g., Biscuit, Mochi, Shadow..."
+              placeholder="e.g., Mango, Biscuit, Mochi..."
               value={name}
               onChange={(e) => setName(e.target.value)}
             />
           </div>
 
           <div className="form-group">
-            <label className="form-label">Cat Photograph</label>
-            <div
-              className={`upload-dropzone ${isDragOver ? 'dragover' : ''}`}
-              onClick={() => fileInputRef.current?.click()}
-              onDragOver={(e) => {
-                e.preventDefault();
-                setIsDragOver(true);
-              }}
-              onDragLeave={() => setIsDragOver(false)}
-              onDrop={(e) => {
-                e.preventDefault();
-                setIsDragOver(false);
-                handleFile(e.dataTransfer.files?.[0]);
-              }}
-            >
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/png,image/jpeg,image/webp"
-                hidden
-                onChange={(e) => handleFile(e.target.files?.[0])}
-              />
-              <div className="upload-icon">
-                <Upload size={22} />
-              </div>
-              <div style={{ fontWeight: 600, fontSize: 14 }}>
-                {sourceDataUrl ? 'Replace cat photo' : 'Click or drag a cat photo here'}
-              </div>
-              <div className="form-hint" style={{ marginTop: 4 }}>
-                Works best with clear lighting and a plain background (PNG, JPG, WebP)
-              </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <label className="form-label">Cat Photos by Angle ({filledCount}/4 uploaded)</label>
+              <span className="form-hint">More angles = more realistic animations</span>
+            </div>
+
+            <div className="angle-grid">
+              {ANGLE_SLOTS.map((slot) => {
+                const entry = angles[slot.id];
+                const isBusy = busySlot === slot.id;
+                return (
+                  <div
+                    key={slot.id}
+                    className={`angle-slot ${entry ? 'filled' : ''} ${dragOverSlot === slot.id ? 'dragover' : ''}`}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      setDragOverSlot(slot.id);
+                    }}
+                    onDragLeave={() => setDragOverSlot(null)}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      setDragOverSlot(null);
+                      handleFile(slot.id, e.dataTransfer.files?.[0]);
+                    }}
+                  >
+                    <div className="angle-slot-header">
+                      <div>
+                        <div className="angle-slot-title">{slot.label}</div>
+                        <div className="angle-slot-hint">{slot.hint}</div>
+                      </div>
+                      {entry && <Check size={15} color="var(--sage)" />}
+                    </div>
+
+                    <div
+                      className="angle-drop-area"
+                      onClick={() => fileRefs.current[slot.id]?.click()}
+                      title={`Upload ${slot.label} photo`}
+                    >
+                      <input
+                        ref={(el) => (fileRefs.current[slot.id] = el)}
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        hidden
+                        onChange={(e) => {
+                          handleFile(slot.id, e.target.files?.[0]);
+                          e.target.value = '';
+                        }}
+                      />
+                      {entry?.cutoutDataUrl ? (
+                        <img
+                          src={entry.cutoutDataUrl}
+                          alt={`${slot.label} cutout`}
+                          className={style === 'pixel' ? 'pixelated' : ''}
+                          style={{ opacity: isBusy ? 0.4 : 1 }}
+                        />
+                      ) : (
+                        <>
+                          <Upload size={18} color="var(--accent)" />
+                          <span style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-secondary)' }}>
+                            {isBusy ? 'Processing...' : 'Drop or click'}
+                          </span>
+                          <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>{slot.example}</span>
+                        </>
+                      )}
+                    </div>
+
+                    {entry && (
+                      <div className="angle-controls">
+                        <div className="range-row" style={{ gap: 6 }}>
+                          <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>BG</span>
+                          <input
+                            type="range"
+                            min={0}
+                            max={95}
+                            value={entry.tolerance}
+                            onChange={(e) => {
+                              const val = Number(e.target.value);
+                              setAngles((prev) => ({
+                                ...prev,
+                                [slot.id]: { ...prev[slot.id], tolerance: val },
+                              }));
+                            }}
+                            onMouseUp={(e) =>
+                              processSlot(slot.id, entry.sourceDataUrl, Number(e.currentTarget.value), entry.flipX)
+                            }
+                            onTouchEnd={(e) =>
+                              processSlot(slot.id, entry.sourceDataUrl, Number(e.currentTarget.value), entry.flipX)
+                            }
+                          />
+                          <span className="range-val" style={{ minWidth: 24, fontSize: 11 }}>
+                            {entry.tolerance}
+                          </span>
+                        </div>
+                        <div className="angle-btn-row">
+                          <button
+                            type="button"
+                            className="angle-mini-btn"
+                            onClick={() => setRefiningSlot(slot.id)}
+                            title="Erase leftover background or restore missed fur"
+                          >
+                            <SlidersHorizontal size={11} />
+                            <span>Touch Up</span>
+                          </button>
+                          <button
+                            type="button"
+                            className={`angle-mini-btn ${entry.flipX ? 'active' : ''}`}
+                            onClick={() =>
+                              processSlot(slot.id, entry.sourceDataUrl, entry.tolerance, !entry.flipX)
+                            }
+                            title="Flip horizontally so side profile faces right"
+                          >
+                            <FlipHorizontal2 size={11} />
+                            <span>Flip</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="angle-mini-btn danger"
+                            onClick={() => handleRemoveSlot(slot.id)}
+                            title="Remove angle"
+                          >
+                            <Trash2 size={11} />
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+            <span className="form-hint">
+              Tip: Plain wall or floor backgrounds cut out cleanest. Use <strong>Touch Up</strong> to erase any remaining furniture or blanket edges!
+            </span>
+          </div>
+
+          <div className="form-group">
+            <label className="form-label">Character Mode</label>
+            <div className="option-grid-2">
+              <button
+                type="button"
+                className={`option-pill ${mode === 'full' ? 'active' : ''}`}
+                onClick={() => setMode('full')}
+              >
+                Real Multi-Angle Cat (Recommended)
+              </button>
+              <button
+                type="button"
+                className={`option-pill ${mode === 'hybrid' ? 'active' : ''}`}
+                onClick={() => setMode('hybrid')}
+              >
+                Photo Head + Animated Body
+              </button>
             </div>
           </div>
 
-          {sourceDataUrl && (
-            <div className="form-group">
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <label className="form-label">Background Removal Strength</label>
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm"
-                  disabled={isProcessing}
-                  onClick={() => processPhoto(sourceDataUrl, { tolerance })}
-                >
-                  <RefreshCw size={13} />
-                  <span>Re-process</span>
-                </button>
-              </div>
-              <div className="range-row">
-                <input
-                  type="range"
-                  min={0}
-                  max={95}
-                  value={tolerance}
-                  onChange={(e) => setTolerance(Number(e.target.value))}
-                  onMouseUp={() => processPhoto(sourceDataUrl, { tolerance })}
-                  onTouchEnd={() => processPhoto(sourceDataUrl, { tolerance })}
-                />
-                <span className="range-val">{tolerance}</span>
-              </div>
-              <span className="form-hint">
-                Slide to 0 to keep the photo cutout as-is, or increase to erase more background.
-              </span>
-            </div>
-          )}
-
           <div className="form-group">
-            <label className="form-label">Character Style</label>
+            <label className="form-label">Visual Style</label>
             <div className="option-grid">
               {[
-                { id: 'cartoon', label: 'Cartoon' },
+                { id: 'natural', label: 'Natural HD' },
+                { id: 'cartoon', label: 'Cartoon Sticker' },
                 { id: 'pixel', label: 'Pixel Art' },
-                { id: 'natural', label: 'Photo Cutout' },
               ].map((opt) => (
                 <button
                   key={opt.id}
@@ -268,7 +449,7 @@ export default function CreatePetPage({ editingPet, onSave, onCancel, pythonStat
                   className={`option-pill ${style === opt.id ? 'active' : ''}`}
                   onClick={() => {
                     setStyle(opt.id);
-                    if (sourceDataUrl) processPhoto(sourceDataUrl, { style: opt.id, paletteOverride: palette });
+                    reprocessAllAngles(opt.id);
                   }}
                 >
                   {opt.label}
@@ -277,34 +458,8 @@ export default function CreatePetPage({ editingPet, onSave, onCancel, pythonStat
             </div>
           </div>
 
-          <div className="form-group">
-            <label className="form-label">Animation Mode</label>
-            <div className="option-grid-2">
-              <button
-                type="button"
-                className={`option-pill ${mode === 'hybrid' ? 'active' : ''}`}
-                onClick={() => {
-                  setMode('hybrid');
-                  if (sourceDataUrl) processPhoto(sourceDataUrl, { mode: 'hybrid', paletteOverride: palette });
-                }}
-              >
-                Photo Head + Animated Body
-              </button>
-              <button
-                type="button"
-                className={`option-pill ${mode === 'full' ? 'active' : ''}`}
-                onClick={() => {
-                  setMode('full');
-                  if (sourceDataUrl) processPhoto(sourceDataUrl, { mode: 'full', paletteOverride: palette });
-                }}
-              >
-                Full Photo Cutout
-              </button>
-            </div>
-          </div>
-
           <div className="form-group" style={{ marginBottom: 0 }}>
-            <label className="form-label">Body Fur Palette</label>
+            <label className="form-label">Fur Palette (for starter / hybrid body)</label>
             <div className="color-input-row">
               {[
                 { key: 'primary', label: 'Primary' },
@@ -316,11 +471,8 @@ export default function CreatePetPage({ editingPet, onSave, onCancel, pythonStat
                     type="color"
                     value={palette[c.key] || '#df9157'}
                     onChange={(e) => {
-                      const next = { ...palette, [c.key]: e.target.value };
-                      setPalette(next);
-                      if (sourceDataUrl) {
-                        processPhoto(sourceDataUrl, { paletteOverride: next });
-                      }
+                      setPaletteLocked(true);
+                      setPalette((prev) => ({ ...prev, [c.key]: e.target.value }));
                     }}
                   />
                   <span>{c.label}</span>
@@ -350,20 +502,20 @@ export default function CreatePetPage({ editingPet, onSave, onCancel, pythonStat
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
               <strong style={{ fontSize: 14, display: 'flex', alignItems: 'center', gap: 6 }}>
                 <Sparkles size={15} color="var(--accent)" />
-                <span>Animated Character Preview</span>
+                <span>Live HD Sprite Preview</span>
               </strong>
               <span className="form-hint" style={{ fontSize: 11.5 }}>
-                {isProcessing ? 'Processing...' : processingMethod}
+                {isBuildingSheet ? 'Generating HD sheet...' : `${filledCount} angle${filledCount === 1 ? '' : 's'} active`}
               </span>
             </div>
 
-            <div className="checker-stage" style={{ minHeight: 220 }}>
+            <div className="checker-stage" style={{ minHeight: 260 }}>
               {previewState === 'sleeping' && (
                 <>
-                  <span className="pet-zzz dark" style={{ top: 44, right: '34%' }}>
+                  <span className="pet-zzz dark" style={{ top: 44, right: '32%' }}>
                     Z
                   </span>
-                  <span className="pet-zzz dark delay" style={{ top: 40, right: '30%' }}>
+                  <span className="pet-zzz dark delay" style={{ top: 40, right: '28%' }}>
                     z
                   </span>
                 </>
@@ -371,7 +523,7 @@ export default function CreatePetPage({ editingPet, onSave, onCancel, pythonStat
               <PetSprite
                 spriteSheetUrl={spriteSheetDataUrl}
                 state={previewState}
-                size={156}
+                size={188}
                 speed={1.0}
                 facing={1}
                 pixelated={style === 'pixel'}
@@ -393,27 +545,42 @@ export default function CreatePetPage({ editingPet, onSave, onCancel, pythonStat
           </div>
 
           <div className="card card-pad">
-            <strong style={{ fontSize: 14, display: 'flex', alignItems: 'center', gap: 6, marginBottom: 10 }}>
-              <ImageIcon size={15} color="var(--text-secondary)" />
-              <span>Transparent Cutout</span>
+            <strong style={{ fontSize: 14, display: 'block', marginBottom: 8 }}>
+              How Your Angles Map to Animations
             </strong>
-            <div className="checker-stage" style={{ minHeight: 140 }}>
-              {cutoutDataUrl ? (
-                <img
-                  src={cutoutDataUrl}
-                  alt="Processed cat cutout"
-                  className={style === 'pixel' ? 'pixelated' : ''}
-                  style={{ maxHeight: 120, maxWidth: '80%', objectFit: 'contain' }}
-                />
-              ) : (
-                <span className="form-hint">
-                  Using procedural illustrated face — upload a photo above to insert your real cat!
-                </span>
-              )}
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, fontSize: 12.5, color: 'var(--text-secondary)' }}>
+              <div>• <strong>Front</strong> → Sitting & looking</div>
+              <div>• <strong>Side</strong> → Walking & stretching</div>
+              <div>• <strong>Sleeping</strong> → Sleeping & waking</div>
+              <div>• <strong>Playful</strong> → Playing & idle</div>
             </div>
+            <p className="form-hint" style={{ marginTop: 10, marginBottom: 0 }}>
+              Missing angles automatically reuse your closest uploaded photo, so even 2–3 photos look great right away.
+            </p>
           </div>
         </div>
       </div>
+
+      {activeRefining && activeRefiningMeta && (
+        <CutoutRefineModal
+          angleLabel={activeRefiningMeta.label}
+          sourceDataUrl={activeRefining.sourceDataUrl}
+          cutoutDataUrl={activeRefining.cutoutDataUrl}
+          flipX={activeRefining.flipX}
+          onClose={() => setRefiningSlot(null)}
+          onApply={(updatedCutout) => {
+            setAngles((prev) => ({
+              ...prev,
+              [refiningSlot]: {
+                ...prev[refiningSlot],
+                cutoutDataUrl: updatedCutout,
+                touchedUp: true,
+              },
+            }));
+            setRefiningSlot(null);
+          }}
+        />
+      )}
     </form>
   );
 }

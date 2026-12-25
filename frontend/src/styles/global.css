@@ -970,6 +970,204 @@ body.overlay-mode #root {
   cursor: pointer;
 }
 
+/* Multi-angle upload grid (CreatePetPage v2) */
+.angle-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.angle-slot {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.angle-slot.dragover {
+  border-color: var(--accent);
+  background: var(--bg-accent-soft);
+  box-shadow: 0 0 0 3px var(--accent-ring);
+}
+
+.angle-slot.filled {
+  background: var(--bg-surface);
+}
+
+.angle-slot-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px 6px;
+  gap: 6px;
+}
+
+.angle-slot-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.angle-slot-hint {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.angle-drop-area {
+  position: relative;
+  height: 126px;
+  margin: 0 10px;
+  border-radius: 10px;
+  border: 1.5px dashed var(--border-strong);
+  background-color: #f6f2ec;
+  background-image:
+    linear-gradient(45deg, #ebe4db 25%, transparent 25%),
+    linear-gradient(-45deg, #ebe4db 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #ebe4db 75%),
+    linear-gradient(-45deg, transparent 75%, #ebe4db 75%);
+  background-size: 14px 14px;
+  background-position: 0 0, 0 7px, 7px -7px, -7px 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  cursor: pointer;
+  overflow: hidden;
+  text-align: center;
+  padding: 8px;
+}
+
+.angle-slot.filled .angle-drop-area {
+  border-style: solid;
+  border-color: var(--border);
+}
+
+.angle-drop-area img {
+  max-width: 92%;
+  max-height: 92%;
+  object-fit: contain;
+}
+
+.angle-controls {
+  padding: 8px 10px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.angle-btn-row {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.angle-mini-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.angle-mini-btn:hover {
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.angle-mini-btn.active {
+  background: var(--bg-accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.angle-mini-btn.danger:hover {
+  background: var(--danger-soft);
+  color: var(--danger);
+  border-color: rgba(201, 82, 76, 0.3);
+}
+
+.hd-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  background: var(--bg-accent-soft);
+  color: var(--accent);
+  border: 1px solid rgba(224, 122, 71, 0.28);
+}
+
+/* Modal */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9500;
+  background: rgba(30, 24, 20, 0.52);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.modal-card {
+  width: 100%;
+  max-width: 600px;
+  background: var(--bg-surface);
+  border-radius: var(--radius-xl);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-lg);
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.modal-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.modal-header h3 {
+  margin: 0;
+  font-size: 17px;
+}
+
+.refine-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.refine-stage {
+  min-height: 300px;
+  max-height: 380px;
+  padding: 12px;
+}
+
+.modal-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 /* Responsive */
 @media (max-width: 980px) {
   .studio-grid,
