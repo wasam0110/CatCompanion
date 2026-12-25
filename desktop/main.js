@@ -15,6 +15,11 @@ const { spawn } = require('child_process');
 const IS_DEV = process.env.CATCOMPANION_DEV === '1';
 const DEV_URL = 'http://localhost:5173';
 
+// Avoid blank transparent overlay frames on Windows Intel/hybrid GPU drivers
+if (process.platform === 'win32' && process.env.CATCOMPANION_GPU !== '1') {
+  app.disableHardwareAcceleration();
+}
+
 // Resolve persistent root paths cleanly in both dev and packaged builds
 function getBaseDir() {
   if (app.isPackaged) {
@@ -219,7 +224,6 @@ function createPetOverlayWindow() {
   }
 
   const area = getTargetDisplayBounds(settings.displayId);
-  console.log('[CatCompanion] Creating overlay window at workArea:', JSON.stringify(area));
   petWindow = new BrowserWindow({
     x: area.x,
     y: area.y,
@@ -258,20 +262,15 @@ function createPetOverlayWindow() {
       petWindow.setAlwaysOnTop(Boolean(getSettings().alwaysOnTop), 'screen-saver');
       petWindow.showInactive();
       petWindow.moveTop();
-      console.log(`[CatCompanion] Overlay shown (${reason}) bounds=`, JSON.stringify(petWindow.getBounds()));
     }
   };
 
   petWindow.once('ready-to-show', () => showOverlay('ready-to-show'));
   petWindow.webContents.on('did-finish-load', () => {
-    console.log('[CatCompanion] Overlay did-finish-load:', petWindow.webContents.getURL());
     setTimeout(() => showOverlay('did-finish-load'), 150);
   });
   petWindow.webContents.on('did-fail-load', (_e, code, desc, url) => {
     console.error('[CatCompanion] Overlay failed to load:', code, desc, url);
-  });
-  petWindow.webContents.on('console-message', (_e, level, message) => {
-    if (level >= 2) console.error('[Overlay Console]', message);
   });
 
   petWindow.on('closed', () => {
